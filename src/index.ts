@@ -10,10 +10,6 @@ import { RoyaltiesUpload } from "./entities/IRoyalties";
 import { MemeLabRoyalty, validateRoyalty } from "./entities/IMemeLabRoyalty";
 import * as AdminJSTypeorm from "@adminjs/typeorm";
 
-const multer = require("multer");
-const storage = multer.memoryStorage();
-const upload = multer({ storage: storage });
-
 const dotenv = require("dotenv");
 const path = require("path");
 
