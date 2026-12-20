@@ -7,8 +7,13 @@ API PORT: 4000
 ## Install
 
 ```
-npm i
+npm ci
 ```
+
+Include `vendor/admin-form-parser` with the manifests and build output on the PM2 host.
+The AdminJS 5 router resolves its Express form middleware from this private package.
+Only the authenticated distribution route writes uploads to disk. Run `npm test` on Node 22 or newer
+to exercise forms and uploads with a local test server and synthetic data.
 
 ## Build
 

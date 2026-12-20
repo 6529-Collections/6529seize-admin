@@ -28,6 +28,7 @@ const PORT = 4000;
 
 const express = require("express");
 const bodyParser = require("body-parser");
+const { withDistributionUpload } = require("express-formidable");
 
 const canEditAdminUser = (request: any) => {
   const currentAdmin = request.currentAdmin.id;
@@ -350,7 +351,7 @@ const start = async () => {
   app.use(bodyParser.json({ limit: "50mb" }));
   app.use(bodyParser.urlencoded({ limit: "50mb", extended: true }));
 
-  app.post("/upload", async (req: any, res: any) => {
+  const handleUpload = async (req: any, res: any) => {
     req.setTimeout(600000);
 
     const contract = req.fields["contract"];
@@ -406,7 +407,8 @@ const start = async () => {
         res.status(400).send(`${response.error}`);
       }
     }
-  });
+  };
+  app.post("/upload", withDistributionUpload(handleUpload));
 
   const server = app.listen(PORT, () => {
     console.log(`6529.io ADMIN started on :${PORT}${admin.options.rootPath}`);
