@@ -6,6 +6,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { setTimeout: delay } = require("node:timers/promises");
+const { PassThrough } = require("node:stream");
 const test = require("node:test");
 const express = require("express");
 const AdminJS = require("adminjs");
@@ -192,4 +193,32 @@ test("closing the response early leaves files usable until the handler settles",
   }
   await expectCleaned(directory);
   assert.equal(result, "data0");
+});
+
+test("ordinary AdminJS forms accept fields only", async (t) => {
+  const { request, post } = await setup(t, () => assert.fail("unexpected upload"));
+  const file = upload(false, 1);
+  const result = await post("/edit", file);
+  assert.equal(result.status, 413);
+  const signIn = await request("/login", { method: "POST", body: upload(true, 0) });
+  assert.equal(signIn.status, 413);
+});
+
+test("a cancelled distribution never reaches the handler", async () => {
+  const input = new PassThrough();
+  input.is = (type) => type === "multipart/form-data";
+  input.headers = { "content-type": "multipart/form-data; boundary=form" };
+  const started = once(input, "resume");
+  let calls = 0;
+  const handler = forms.withDistributionUpload(() => { calls++; });
+  let issue;
+  const parsed = handler(input, {}, (error) => { issue = error; });
+  input.write("--form\r\nContent-Disposition: form-data; name=\"distribution\"; filename=\"a.csv\"\r\n\r\nid");
+  await started;
+  await new Promise((resolve) => setImmediate(resolve));
+  input.emit("aborted");
+  input.end();
+  await parsed;
+  assert.equal(issue.status, 400);
+  assert.equal(calls, 0);
 });

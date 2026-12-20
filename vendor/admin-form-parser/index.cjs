@@ -44,7 +44,13 @@ async function multipart(req, directory, paths, limits) {
   }
 
   const writes = [];
-  const tooLarge = () => { failure ??= formError(413); };
+  const tooLarge = () => {
+    if (failure) return;
+    failure = formError(413);
+    req.unpipe(parser);
+    // Let Busboy finish the current event before it tears down a file stream.
+    queueMicrotask(() => parser.destroy(failure));
+  };
   parser.on("fieldsLimit", tooLarge);
   parser.on("filesLimit", tooLarge);
   parser.on("field", (name, value, info) => {
