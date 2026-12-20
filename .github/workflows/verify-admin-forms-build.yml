@@ -1,0 +1,95 @@
+name: Check the admin form adapter
+on:
+  push:
+    branches: ['codex/verify-admin-forms-build-20261220']
+    paths: ['.github/workflows/verify-admin-forms-build.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  forms:
+    if: github.event.created && github.ref == 'refs/heads/codex/verify-admin-forms-build-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      npm_config_audit: 'false'
+      npm_config_fund: 'false'
+      npm_config_ignore_scripts: 'true'
+    steps:
+      - name: Check out the reviewed source
+        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10
+        with:
+          ref: '45038e868c45367874a593488632741f8b3c729a'
+          fetch-depth: 10
+          persist-credentials: false
+
+      - name: Use the admin build runtime
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+
+      - name: Check the lockfile delta and build
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = '45038e868c45367874a593488632741f8b3c729a'
+          test "$(git rev-parse 'HEAD^{tree}')" = 'ddf220c08169112e606937be65ea4e88e243f31f'
+          git merge-base --is-ancestor '488a2baf8f40c5aa3d1e5c38bfd68f72f0a733cd' HEAD
+          git show '488a2baf8f40c5aa3d1e5c38bfd68f72f0a733cd:package-lock.json' > "$RUNNER_TEMP/prior.json"
+          node --version
+          npm --version
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const prior = require(process.env.RUNNER_TEMP + '/prior.json').packages
+          const now = require('./package-lock.json').packages
+          const changed = [...new Set([...Object.keys(prior), ...Object.keys(now)])]
+            .filter(key => JSON.stringify(prior[key]) !== JSON.stringify(now[key])).sort()
+          assert.deepEqual(changed, [
+            '', 'node_modules/busboy', 'node_modules/express-formidable',
+            'node_modules/formidable', 'node_modules/streamsearch', 'vendor/admin-form-parser',
+          ])
+          assert.ok(!now['node_modules/formidable'])
+          assert.equal(now['node_modules/express-formidable'].resolved, 'vendor/admin-form-parser')
+          assert.equal(now['node_modules/busboy'].version,'1.6.0')
+          assert.deepEqual(now[''].dependencies, require('./package.json').dependencies)
+          console.log('Unrelated package records unchanged:', Object.keys(prior).length - 3)
+          NODE
+          npm ci --ignore-scripts
+          npm ls --all > "$RUNNER_TEMP/all.txt"
+          node --check vendor/admin-form-parser/index.cjs
+          node --check test/admin-forms.test.cjs
+          npm run build
+          test -f build/index.js
+          git diff --exit-code -- package.json package-lock.json
+
+      - name: Exercise the authenticated router
+        run: |
+          set -euo pipefail
+          export TMPDIR="$RUNNER_TEMP/admin-forms"
+          mkdir -m 700 "$TMPDIR"
+          npm test
+          test -z "$(find "$TMPDIR" -mindepth 1 -name 'distribution-*' -print -quit)"
+
+      - name: Exercise the PM2 production layout
+        run: |
+          set -euo pipefail
+          npm ci --omit=dev --ignore-scripts
+          npm ls --omit=dev --all > "$RUNNER_TEMP/production.txt"
+          node <<'NODE'
+          const assert = require('node:assert/strict')
+          const {createRequire} = require('node:module')
+          const app = createRequire(require.resolve('./build/index.js'))
+          const admin = createRequire(app.resolve('@adminjs/express'))
+          assert.equal(admin.resolve('express-formidable'), require.resolve('./vendor/admin-form-parser'))
+          assert.equal(app.resolve('express-formidable'), admin.resolve('express-formidable'))
+          assert.equal(typeof app('express-formidable').withDistributionUpload, 'function')
+          assert.equal(typeof app('@adminjs/express').buildAuthenticatedRouter, 'function')
+          assert.equal(typeof app('@adminjs/typeorm').Database, 'function')
+          console.log('AdminJS, TypeORM and the compiled entry resolve the form adapter')
+          NODE
+          export TMPDIR="$RUNNER_TEMP/admin-forms-prod"
+          mkdir -m 700 "$TMPDIR"
+          npm test
+          test -z "$(find "$TMPDIR" -mindepth 1 -name 'distribution-*' -print -quit)"
+          git diff --exit-code -- package.json package-lock.json
